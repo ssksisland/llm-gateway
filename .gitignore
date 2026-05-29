@@ -1,0 +1,8 @@
+node_modules/
+
+# Local config and generated analysis logs
+config.json
+*.log
+
+# OS/editor noise
+.DS_Store

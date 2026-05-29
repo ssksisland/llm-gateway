@@ -1,0 +1,16 @@
+{
+  "name": "llm-gateway",
+  "version": "0.1.0",
+  "private": true,
+  "type": "module",
+  "scripts": {
+    "start": "node src/server.js",
+    "analyze": "node scripts/analyze-logs.js",
+    "analyze:file": "node scripts/analyze-logs.js --out analysis.log",
+    "format:file": "node scripts/analyze-logs.js --format --request-out formatted-requests.log --response-out formatted-responses.log",
+    "check": "node --check src/server.js"
+  },
+  "engines": {
+    "node": ">=18"
+  }
+}
