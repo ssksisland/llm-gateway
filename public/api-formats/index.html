@@ -1,0 +1,875 @@
+<!doctype html>
+<html lang="zh-CN">
+  <head>
+    <meta charset="utf-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1" />
+    <title>LLM API 格式手册</title>
+    <link rel="stylesheet" href="./styles.css" />
+  </head>
+  <body>
+    <header class="topbar">
+      <a class="brand" href="#overview" aria-label="LLM API 格式手册">
+        <span class="brand-mark">API</span>
+        <span>LLM API 格式手册</span>
+      </a>
+      <nav class="topnav" aria-label="页面导航">
+        <a href="#compare">差异对照</a>
+        <a href="#schema-browser">字段 Schema</a>
+        <a href="#chat-completions">Chat Completions</a>
+        <a href="#responses">Responses</a>
+        <a href="#anthropic">Anthropic Messages</a>
+      </nav>
+    </header>
+
+    <main>
+      <section id="overview" class="intro">
+        <div class="intro-copy">
+          <p class="eyebrow">请求体、消息结构、响应对象、流式事件</p>
+          <h1>把主流对话 API 的输入输出格式放在一页里看清楚</h1>
+          <p>
+            这个页面整理了 OpenAI Chat Completions、
+            OpenAI Responses 的 message/item 思路，以及 Anthropic Messages 的请求和响应格式。
+          </p>
+          <div class="quick-actions" aria-label="快速跳转">
+            <a class="button primary" href="#examples">看 JSON 示例</a>
+            <a class="button" href="#schema-browser">展开字段</a>
+          </div>
+        </div>
+        <div class="protocol-map" aria-label="协议结构示意图">
+          <div class="node request">Request</div>
+          <div class="lane">
+            <span>model</span>
+            <span>messages / input</span>
+            <span>tools</span>
+            <span>stream</span>
+          </div>
+          <div class="node response">Response</div>
+          <div class="lane muted">
+            <span>id</span>
+            <span>choices / output</span>
+            <span>usage</span>
+            <span>stop reason</span>
+          </div>
+        </div>
+      </section>
+
+      <section id="compare" class="section">
+        <div class="section-heading">
+          <p class="eyebrow">先看结论</p>
+          <h2>三种接口的核心差异</h2>
+        </div>
+        <div class="compare-grid">
+          <article class="api-card">
+            <h3>Chat Completions</h3>
+            <p>经典 OpenAI 兼容格式，核心是 <code>messages[]</code>，返回 <code>choices[].message</code>。</p>
+            <dl>
+              <div><dt>入口</dt><dd><code>POST /v1/chat/completions</code></dd></div>
+              <div><dt>输入</dt><dd><code>{ model, messages, tools?, stream? }</code></dd></div>
+              <div><dt>输出</dt><dd><code>{ id, object, choices, usage }</code></dd></div>
+            </dl>
+          </article>
+          <article class="api-card">
+            <h3>Responses</h3>
+            <p>OpenAI 新项目更推荐的统一响应格式，输入用 <code>input</code>，输出聚合在 <code>output[]</code>。</p>
+            <dl>
+              <div><dt>入口</dt><dd><code>POST /v1/responses</code></dd></div>
+              <div><dt>输入</dt><dd><code>{ model, input, tools?, text? }</code></dd></div>
+              <div><dt>输出</dt><dd><code>{ id, object, output, usage }</code></dd></div>
+            </dl>
+          </article>
+          <article class="api-card">
+            <h3>Anthropic Messages</h3>
+            <p>Claude 的消息格式，系统提示是顶层 <code>system</code>，正文是 content blocks。</p>
+            <dl>
+              <div><dt>入口</dt><dd><code>POST /v1/messages</code></dd></div>
+              <div><dt>输入</dt><dd><code>{ model, max_tokens, system?, messages }</code></dd></div>
+              <div><dt>输出</dt><dd><code>{ id, type, role, content, stop_reason, usage }</code></dd></div>
+            </dl>
+          </article>
+        </div>
+      </section>
+
+      <section id="field-guide" class="section">
+        <div class="section-heading">
+          <p class="eyebrow">字段速查</p>
+          <h2>请求字段怎么读</h2>
+        </div>
+        <div class="table-wrap">
+          <table>
+            <thead>
+              <tr>
+                <th>字段</th>
+                <th>Chat Completions / DeepSeek</th>
+                <th>OpenAI Responses</th>
+                <th>Anthropic Messages</th>
+              </tr>
+            </thead>
+            <tbody>
+              <tr>
+                <td><code>model</code></td>
+                <td>必填，模型 ID。</td>
+                <td>必填，模型 ID。</td>
+                <td>必填，通常使用完整版本模型名。</td>
+              </tr>
+              <tr>
+                <td><code>messages</code> / <code>input</code></td>
+                <td>必填数组，包含 <code>system</code>、<code>user</code>、<code>assistant</code>、<code>tool</code>。</td>
+                <td><code>input</code> 可为字符串或消息/项目数组。</td>
+                <td><code>messages</code> 只使用 <code>user</code> 和 <code>assistant</code>；系统提示放顶层。</td>
+              </tr>
+              <tr>
+                <td><code>content</code></td>
+                <td>通常是字符串，也可因模型/多模态支持变为内容数组。</td>
+                <td>常见为 content part 数组，例如 <code>input_text</code>。</td>
+                <td>字符串简写或 content block 数组，例如 <code>{ "type": "text" }</code>。</td>
+              </tr>
+              <tr>
+                <td><code>tools</code></td>
+                <td>OpenAI 兼容工具数组，常见 <code>function</code>。</td>
+                <td>统一工具系统，支持多种内置和自定义工具。</td>
+                <td>工具定义在顶层，工具结果回填到 user content block。</td>
+              </tr>
+              <tr>
+                <td><code>stream</code></td>
+                <td>返回 SSE，通常以 <code>data: [DONE]</code> 结束。</td>
+                <td>返回 response 事件流。</td>
+                <td>返回 message/content block 增量事件。</td>
+              </tr>
+            </tbody>
+          </table>
+        </div>
+      </section>
+
+      <section id="schema-browser" class="section schema-section api-schema-section">
+        <div class="section-heading">
+          <div>
+            <p class="eyebrow">API Schema</p>
+            <h2>三种对话接口字段结构</h2>
+          </div>
+        </div>
+        <div id="api-schema-root" class="openapi-schema-stack" data-loading="true"></div>
+      </section>
+
+      <section id="legacy-schema-browser" class="section schema-section" hidden>
+        <div class="section-heading">
+          <div>
+            <p class="eyebrow">可折叠字段</p>
+            <h2>像 API 文档一样逐层看 JSON</h2>
+          </div>
+          <p class="section-note">点开字段可以看到类型、是否必须、说明和示例值。嵌套对象继续向下展开。</p>
+        </div>
+
+        <div class="schema-grid">
+          <article class="schema-panel">
+            <div class="schema-head">
+              <div>
+                <p class="eyebrow">DeepSeek</p>
+                <h3>Request Body</h3>
+              </div>
+              <code>application/json</code>
+            </div>
+            <div class="field-list">
+              <details class="field" open>
+                <summary>
+                  <span class="field-name">messages</span>
+                  <span class="field-type">object[]</span>
+                  <span class="badge required">required</span>
+                </summary>
+                <div class="field-body">
+                  <p>对话消息列表，长度至少为 1。数组项可以是 system、user、assistant 或 tool message。</p>
+                  <pre class="mini-code"><code>[
+  { "role": "system", "content": "回答时保持简洁。" },
+  { "role": "user", "content": "解释 response_format。" }
+]</code></pre>
+                  <details class="field nested" open>
+                    <summary>
+                      <span class="field-name">role</span>
+                      <span class="field-type">string</span>
+                      <span class="badge required">required</span>
+                    </summary>
+                    <div class="field-body">
+                      <p>消息角色。常见值：<code>system</code>、<code>user</code>、<code>assistant</code>、<code>tool</code>。</p>
+                    </div>
+                  </details>
+                  <details class="field nested">
+                    <summary>
+                      <span class="field-name">content</span>
+                      <span class="field-type">string | null</span>
+                      <span class="badge required">required</span>
+                    </summary>
+                    <div class="field-body">
+                      <p>消息内容。assistant 消息里可能为 <code>null</code>，例如只返回工具调用时。</p>
+                    </div>
+                  </details>
+                  <details class="field nested">
+                    <summary>
+                      <span class="field-name">name</span>
+                      <span class="field-type">string</span>
+                      <span class="badge optional">optional</span>
+                    </summary>
+                    <div class="field-body">
+                      <p>参与者名称，用来区分相同角色下的不同说话人。</p>
+                    </div>
+                  </details>
+                </div>
+              </details>
+
+              <details class="field" open>
+                <summary>
+                  <span class="field-name">model</span>
+                  <span class="field-type">string</span>
+                  <span class="badge required">required</span>
+                </summary>
+                <div class="field-body">
+                  <p>模型 ID。DeepSeek 当前文档示例包括 <code>deepseek-v4-flash</code> 和 <code>deepseek-v4-pro</code>。</p>
+                  <pre class="mini-code"><code>{ "model": "deepseek-v4-flash" }</code></pre>
+                </div>
+              </details>
+
+              <details class="field">
+                <summary>
+                  <span class="field-name">thinking</span>
+                  <span class="field-type">object | null</span>
+                  <span class="badge optional">optional</span>
+                </summary>
+                <div class="field-body">
+                  <p>控制思考模式开关和推理强度。</p>
+                  <pre class="mini-code"><code>{
+  "thinking": {
+    "type": "enabled",
+    "reasoning_effort": "high"
+  }
+}</code></pre>
+                  <details class="field nested">
+                    <summary>
+                      <span class="field-name">type</span>
+                      <span class="field-type">"enabled" | "disabled"</span>
+                      <span class="badge optional">optional</span>
+                    </summary>
+                    <div class="field-body">
+                      <p>是否启用 thinking mode。默认值以文档和模型行为为准。</p>
+                    </div>
+                  </details>
+                  <details class="field nested">
+                    <summary>
+                      <span class="field-name">reasoning_effort</span>
+                      <span class="field-type">"high" | "max"</span>
+                      <span class="badge optional">optional</span>
+                    </summary>
+                    <div class="field-body">
+                      <p>控制推理强度。DeepSeek 文档提到兼容值会映射到支持的强度。</p>
+                    </div>
+                  </details>
+                </div>
+              </details>
+
+              <details class="field">
+                <summary>
+                  <span class="field-name">response_format</span>
+                  <span class="field-type">object | null</span>
+                  <span class="badge optional">optional</span>
+                </summary>
+                <div class="field-body">
+                  <p>指定输出格式。使用 JSON 输出时，请在 system 或 user 消息里明确要求模型输出 JSON。</p>
+                  <pre class="mini-code"><code>{ "response_format": { "type": "json_object" } }</code></pre>
+                  <details class="field nested">
+                    <summary>
+                      <span class="field-name">type</span>
+                      <span class="field-type">"text" | "json_object"</span>
+                      <span class="badge optional">optional</span>
+                    </summary>
+                    <div class="field-body">
+                      <p>默认通常为 <code>text</code>。</p>
+                    </div>
+                  </details>
+                </div>
+              </details>
+
+              <details class="field">
+                <summary>
+                  <span class="field-name">stream</span>
+                  <span class="field-type">boolean | null</span>
+                  <span class="badge optional">optional</span>
+                </summary>
+                <div class="field-body">
+                  <p>为 true 时返回 SSE 增量，最后以 <code>data: [DONE]</code> 结束。</p>
+                </div>
+              </details>
+
+              <details class="field">
+                <summary>
+                  <span class="field-name">tools</span>
+                  <span class="field-type">object[] | null</span>
+                  <span class="badge optional">optional</span>
+                </summary>
+                <div class="field-body">
+                  <p>可调用工具列表，OpenAI 兼容格式里常见类型是 <code>function</code>。</p>
+                  <pre class="mini-code"><code>{
+  "type": "function",
+  "function": {
+    "name": "lookup_schema",
+    "parameters": { "type": "object", "properties": {} }
+  }
+}</code></pre>
+                </div>
+              </details>
+            </div>
+          </article>
+
+          <article class="schema-panel">
+            <div class="schema-head">
+              <div>
+                <p class="eyebrow">DeepSeek / Chat Completions</p>
+                <h3>Response Body</h3>
+              </div>
+              <code>200 OK</code>
+            </div>
+            <div class="field-list">
+              <details class="field" open>
+                <summary>
+                  <span class="field-name">id</span>
+                  <span class="field-type">string</span>
+                  <span class="badge required">required</span>
+                </summary>
+                <div class="field-body">
+                  <p>本次 chat completion 的唯一标识。</p>
+                  <pre class="mini-code"><code>{ "id": "1f633d8bfc032625086f14113c411638" }</code></pre>
+                </div>
+              </details>
+              <details class="field" open>
+                <summary>
+                  <span class="field-name">choices</span>
+                  <span class="field-type">object[]</span>
+                  <span class="badge required">required</span>
+                </summary>
+                <div class="field-body">
+                  <p>候选回复数组。非流式通常读取 <code>choices[0].message</code>。</p>
+                  <details class="field nested" open>
+                    <summary>
+                      <span class="field-name">finish_reason</span>
+                      <span class="field-type">string</span>
+                      <span class="badge required">required</span>
+                    </summary>
+                    <div class="field-body">
+                      <p>停止原因。常见值：<code>stop</code>、<code>length</code>、<code>tool_calls</code>、<code>content_filter</code>。</p>
+                    </div>
+                  </details>
+                  <details class="field nested" open>
+                    <summary>
+                      <span class="field-name">message</span>
+                      <span class="field-type">object</span>
+                      <span class="badge required">required</span>
+                    </summary>
+                    <div class="field-body">
+                      <p>模型生成的 assistant 消息。</p>
+                      <pre class="mini-code"><code>{
+  "role": "assistant",
+  "content": "这是最终回答。",
+  "reasoning_content": "可选的思考内容",
+  "tool_calls": null
+}</code></pre>
+                    </div>
+                  </details>
+                </div>
+              </details>
+              <details class="field">
+                <summary>
+                  <span class="field-name">usage</span>
+                  <span class="field-type">object</span>
+                  <span class="badge optional">optional</span>
+                </summary>
+                <div class="field-body">
+                  <p>Token 用量统计。DeepSeek 会额外展示 prompt cache 命中/未命中字段。</p>
+                  <pre class="mini-code"><code>{
+  "prompt_tokens": 32,
+  "completion_tokens": 27,
+  "prompt_cache_hit_tokens": 0,
+  "prompt_cache_miss_tokens": 32,
+  "total_tokens": 59
+}</code></pre>
+                </div>
+              </details>
+              <details class="field">
+                <summary>
+                  <span class="field-name">object / created / model</span>
+                  <span class="field-type">string / integer</span>
+                  <span class="badge required">required</span>
+                </summary>
+                <div class="field-body">
+                  <p>响应对象类型、创建时间戳和实际使用的模型名。Chat completion 对象的 <code>object</code> 通常是 <code>chat.completion</code>。</p>
+                </div>
+              </details>
+            </div>
+          </article>
+
+          <article class="schema-panel">
+            <div class="schema-head">
+              <div>
+                <p class="eyebrow">OpenAI</p>
+                <h3>Responses API</h3>
+              </div>
+              <code>POST /v1/responses</code>
+            </div>
+            <div class="field-list">
+              <details class="field" open>
+                <summary>
+                  <span class="field-name">model</span>
+                  <span class="field-type">string</span>
+                  <span class="badge required">required</span>
+                </summary>
+                <div class="field-body">
+                  <p>用于生成响应的模型 ID。</p>
+                </div>
+              </details>
+              <details class="field" open>
+                <summary>
+                  <span class="field-name">input</span>
+                  <span class="field-type">string | object[]</span>
+                  <span class="badge required">required</span>
+                </summary>
+                <div class="field-body">
+                  <p>输入内容。可以是简单字符串，也可以是包含 role 和 content parts 的消息数组。</p>
+                  <pre class="mini-code"><code>[
+  {
+    "role": "user",
+    "content": [
+      { "type": "input_text", "text": "总结这个接口。" }
+    ]
+  }
+]</code></pre>
+                </div>
+              </details>
+              <details class="field">
+                <summary>
+                  <span class="field-name">output</span>
+                  <span class="field-type">object[]</span>
+                  <span class="badge response">response</span>
+                </summary>
+                <div class="field-body">
+                  <p>响应里的输出项目数组。文本通常在 <code>output[].content[].text</code>，类型为 <code>output_text</code>。</p>
+                </div>
+              </details>
+              <details class="field">
+                <summary>
+                  <span class="field-name">usage</span>
+                  <span class="field-type">object</span>
+                  <span class="badge response">response</span>
+                </summary>
+                <div class="field-body">
+                  <p>通常包含 <code>input_tokens</code>、<code>output_tokens</code> 和 <code>total_tokens</code>。</p>
+                </div>
+              </details>
+            </div>
+          </article>
+
+          <article class="schema-panel">
+            <div class="schema-head">
+              <div>
+                <p class="eyebrow">Anthropic</p>
+                <h3>Messages API</h3>
+              </div>
+              <code>POST /v1/messages</code>
+            </div>
+            <div class="field-list">
+              <details class="field" open>
+                <summary>
+                  <span class="field-name">model</span>
+                  <span class="field-type">string</span>
+                  <span class="badge required">required</span>
+                </summary>
+                <div class="field-body">
+                  <p>Claude 模型名。Anthropic 建议使用完整模型版本名。</p>
+                </div>
+              </details>
+              <details class="field" open>
+                <summary>
+                  <span class="field-name">max_tokens</span>
+                  <span class="field-type">integer</span>
+                  <span class="badge required">required</span>
+                </summary>
+                <div class="field-body">
+                  <p>本次最多生成的 token 数。超过模型允许范围会触发校验错误。</p>
+                </div>
+              </details>
+              <details class="field" open>
+                <summary>
+                  <span class="field-name">messages</span>
+                  <span class="field-type">object[]</span>
+                  <span class="badge required">required</span>
+                </summary>
+                <div class="field-body">
+                  <p>对话消息数组。Anthropic Messages 中系统提示不放在 messages 里，而是使用顶层 <code>system</code>。</p>
+                  <details class="field nested">
+                    <summary>
+                      <span class="field-name">content</span>
+                      <span class="field-type">string | block[]</span>
+                      <span class="badge required">required</span>
+                    </summary>
+                    <div class="field-body">
+                      <p>可用字符串简写，也可用 content block 数组，例如 <code>{ "type": "text", "text": "..." }</code>。</p>
+                    </div>
+                  </details>
+                </div>
+              </details>
+              <details class="field">
+                <summary>
+                  <span class="field-name">system</span>
+                  <span class="field-type">string | block[]</span>
+                  <span class="badge optional">optional</span>
+                </summary>
+                <div class="field-body">
+                  <p>系统提示，作为顶层字段传入。</p>
+                </div>
+              </details>
+              <details class="field">
+                <summary>
+                  <span class="field-name">stop_reason</span>
+                  <span class="field-type">string | null</span>
+                  <span class="badge response">response</span>
+                </summary>
+                <div class="field-body">
+                  <p>响应停止原因。常见值：<code>end_turn</code>、<code>max_tokens</code>、<code>stop_sequence</code>、<code>tool_use</code>。</p>
+                </div>
+              </details>
+            </div>
+          </article>
+        </div>
+      </section>
+
+      <section id="examples" class="section examples">
+        <div class="section-heading">
+          <p class="eyebrow">JSON 示例</p>
+          <h2>请求和响应长什么样</h2>
+        </div>
+
+        <article id="chat-completions" class="example-panel">
+          <div class="example-head">
+            <div>
+              <p class="eyebrow">OpenAI 兼容</p>
+              <h3>Chat Completions</h3>
+            </div>
+            <code>POST /v1/chat/completions</code>
+          </div>
+          <div class="code-grid">
+            <figure>
+              <figcaption>Request</figcaption>
+              <pre><code>{
+  "model": "gpt-4.1-mini",
+  "messages": [
+    {
+      "role": "system",
+      "content": "你是一个 API 文档助手。"
+    },
+    {
+      "role": "user",
+      "content": "解释 choices[0].message 的含义"
+    }
+  ],
+  "temperature": 0.2,
+  "max_tokens": 512,
+  "tools": [
+    {
+      "type": "function",
+      "function": {
+        "name": "lookup_schema",
+        "description": "查询接口 schema",
+        "parameters": {
+          "type": "object",
+          "properties": {
+            "endpoint": { "type": "string" }
+          },
+          "required": ["endpoint"]
+        }
+      }
+    }
+  ],
+  "tool_choice": "auto"
+}</code></pre>
+            </figure>
+            <figure>
+              <figcaption>Response</figcaption>
+              <pre><code>{
+  "id": "chatcmpl_abc123",
+  "object": "chat.completion",
+  "created": 1770000000,
+  "model": "gpt-4.1-mini",
+  "choices": [
+    {
+      "index": 0,
+      "finish_reason": "stop",
+      "message": {
+        "role": "assistant",
+        "content": "choices[0].message 是模型生成的第一条回复消息。",
+        "tool_calls": null
+      },
+      "logprobs": null
+    }
+  ],
+  "usage": {
+    "prompt_tokens": 42,
+    "completion_tokens": 18,
+    "total_tokens": 60
+  }
+}</code></pre>
+            </figure>
+          </div>
+        </article>
+
+        <article id="deepseek" class="example-panel">
+          <div class="example-head">
+            <div>
+              <p class="eyebrow">DeepSeek 参考</p>
+              <h3>DeepSeek Chat Completion</h3>
+            </div>
+            <code>POST /chat/completions</code>
+          </div>
+          <div class="code-grid">
+            <figure>
+              <figcaption>Request</figcaption>
+              <pre><code>{
+  "model": "deepseek-v4-flash",
+  "messages": [
+    {
+      "role": "system",
+      "content": "回答时保持简洁。"
+    },
+    {
+      "role": "user",
+      "content": "什么是 reasoning_content？"
+    }
+  ],
+  "thinking": {
+    "type": "enabled",
+    "reasoning_effort": "high"
+  },
+  "response_format": {
+    "type": "text"
+  },
+  "stream": false
+}</code></pre>
+            </figure>
+            <figure>
+              <figcaption>Response</figcaption>
+              <pre><code>{
+  "id": "cmpl-deepseek-001",
+  "object": "chat.completion",
+  "created": 1770000000,
+  "model": "deepseek-v4-flash",
+  "choices": [
+    {
+      "index": 0,
+      "finish_reason": "stop",
+      "message": {
+        "role": "assistant",
+        "content": "reasoning_content 是思考模式下最终答案前的推理内容。",
+        "reasoning_content": "先识别字段来源，再解释用途。"
+      },
+      "logprobs": null
+    }
+  ],
+  "usage": {
+    "prompt_tokens": 32,
+    "completion_tokens": 27,
+    "prompt_cache_hit_tokens": 0,
+    "prompt_cache_miss_tokens": 32,
+    "total_tokens": 59,
+    "completion_tokens_details": {
+      "reasoning_tokens": 8
+    }
+  }
+}</code></pre>
+            </figure>
+          </div>
+        </article>
+
+        <article id="responses" class="example-panel">
+          <div class="example-head">
+            <div>
+              <p class="eyebrow">OpenAI 新式统一接口</p>
+              <h3>Responses API</h3>
+            </div>
+            <code>POST /v1/responses</code>
+          </div>
+          <div class="code-grid">
+            <figure>
+              <figcaption>Request</figcaption>
+              <pre><code>{
+  "model": "gpt-5-mini",
+  "input": [
+    {
+      "role": "developer",
+      "content": [
+        {
+          "type": "input_text",
+          "text": "你是一个结构化 API 讲解助手。"
+        }
+      ]
+    },
+    {
+      "role": "user",
+      "content": [
+        {
+          "type": "input_text",
+          "text": "用一句话解释 output_text。"
+        }
+      ]
+    }
+  ],
+  "text": {
+    "format": { "type": "text" }
+  }
+}</code></pre>
+            </figure>
+            <figure>
+              <figcaption>Response</figcaption>
+              <pre><code>{
+  "id": "resp_abc123",
+  "object": "response",
+  "created_at": 1770000000,
+  "model": "gpt-5-mini",
+  "output": [
+    {
+      "id": "msg_abc123",
+      "type": "message",
+      "status": "completed",
+      "role": "assistant",
+      "content": [
+        {
+          "type": "output_text",
+          "text": "output_text 是模型最终返回给用户看的文本内容。"
+        }
+      ]
+    }
+  ],
+  "usage": {
+    "input_tokens": 36,
+    "output_tokens": 16,
+    "total_tokens": 52
+  }
+}</code></pre>
+            </figure>
+          </div>
+        </article>
+
+        <article id="anthropic" class="example-panel">
+          <div class="example-head">
+            <div>
+              <p class="eyebrow">Claude API</p>
+              <h3>Anthropic Messages</h3>
+            </div>
+            <code>POST /v1/messages</code>
+          </div>
+          <div class="code-grid">
+            <figure>
+              <figcaption>Request</figcaption>
+              <pre><code>{
+  "model": "claude-sonnet-4-20250514",
+  "max_tokens": 512,
+  "system": "你是一个 API 文档助手。",
+  "messages": [
+    {
+      "role": "user",
+      "content": [
+        {
+          "type": "text",
+          "text": "解释 stop_reason 的作用。"
+        }
+      ]
+    }
+  ],
+  "tools": [
+    {
+      "name": "lookup_schema",
+      "description": "查询接口 schema",
+      "input_schema": {
+        "type": "object",
+        "properties": {
+          "endpoint": { "type": "string" }
+        },
+        "required": ["endpoint"]
+      }
+    }
+  ]
+}</code></pre>
+            </figure>
+            <figure>
+              <figcaption>Response</figcaption>
+              <pre><code>{
+  "id": "msg_abc123",
+  "type": "message",
+  "role": "assistant",
+  "model": "claude-sonnet-4-20250514",
+  "content": [
+    {
+      "type": "text",
+      "text": "stop_reason 表示 Claude 为什么停止生成。"
+    }
+  ],
+  "stop_reason": "end_turn",
+  "stop_sequence": null,
+  "usage": {
+    "input_tokens": 38,
+    "output_tokens": 14
+  }
+}</code></pre>
+            </figure>
+          </div>
+        </article>
+      </section>
+
+      <section class="section">
+        <div class="section-heading">
+          <p class="eyebrow">流式与工具调用</p>
+          <h2>解析响应时最容易混的地方</h2>
+        </div>
+        <div class="notes-grid">
+          <article>
+            <h3>Chat Completions 流式</h3>
+            <p>解析 <code>choices[].delta</code>，把每个 chunk 的 <code>content</code> 拼接起来；最后通常收到 <code>data: [DONE]</code>。</p>
+          </article>
+          <article>
+            <h3>Responses 流式</h3>
+            <p>按事件类型分发，例如文本增量、工具调用增量、完成事件。适合 agent 工作流和多类型输出。</p>
+          </article>
+          <article>
+            <h3>Anthropic 流式</h3>
+            <p>按 <code>message_start</code>、<code>content_block_delta</code>、<code>message_delta</code> 等事件推进，<code>stop_reason</code> 会在后段出现。</p>
+          </article>
+          <article>
+            <h3>工具调用回填</h3>
+            <p>OpenAI 兼容格式用 <code>tool</code> role 回填；Anthropic 把工具结果作为 user content block 回填。</p>
+          </article>
+        </div>
+      </section>
+
+      <section class="section checklist">
+        <div class="section-heading">
+          <p class="eyebrow">实践检查</p>
+          <h2>写代码前确认这 6 件事</h2>
+        </div>
+        <ol>
+          <li>确认接口入口：<code>/chat/completions</code>、<code>/responses</code> 还是 <code>/messages</code>。</li>
+          <li>确认系统提示位置：Chat Completions 用 message role，Anthropic 用顶层 <code>system</code>。</li>
+          <li>确认内容类型：纯文本字符串、content parts，还是 Anthropic content blocks。</li>
+          <li>确认停止原因字段：<code>finish_reason</code> 或 <code>stop_reason</code>。</li>
+          <li>确认工具调用字段：<code>tool_calls</code>、Responses tool item，或 Anthropic <code>tool_use</code> block。</li>
+          <li>确认用量字段名称：<code>prompt/completion_tokens</code> 或 <code>input/output_tokens</code>。</li>
+        </ol>
+      </section>
+
+      <section class="section sources">
+        <div class="section-heading">
+          <p class="eyebrow">参考来源</p>
+          <h2>官方文档链接</h2>
+        </div>
+        <ul>
+          <li><a href="https://api-docs.deepseek.com/zh-cn/api/create-chat-completion">DeepSeek API 文档：对话补全</a></li>
+          <li><a href="https://platform.openai.com/docs/api-reference/chat/create">OpenAI API Reference：Chat Completions</a></li>
+          <li><a href="https://platform.openai.com/docs/api-reference/responses/create">OpenAI API Reference：Create response</a></li>
+          <li><a href="https://docs.anthropic.com/en/api/messages">Anthropic API Reference：Messages</a></li>
+        </ul>
+      </section>
+    </main>
+    <script src="./script.js"></script>
+  </body>
+</html>

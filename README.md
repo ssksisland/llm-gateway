@@ -30,6 +30,16 @@ npm start
 http://127.0.0.1:8199
 ```
 
+## API 格式手册
+
+启动服务后，可以在浏览器打开：
+
+```text
+http://127.0.0.1:8199/api-formats/
+```
+
+这个页面整理了 Chat Completions、OpenAI Responses 和 Anthropic Messages 的请求/响应格式，方便对照日志分析结果。
+
 ## 日志
 
 项目目录下会生成两个日志文件：

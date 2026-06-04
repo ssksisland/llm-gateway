@@ -1,13 +1,14 @@
 import http from "node:http";
 import https from "node:https";
 import { mkdir, readFile, appendFile } from "node:fs/promises";
-import { dirname, join } from "node:path";
+import { dirname, extname, join, normalize, relative } from "node:path";
 import { fileURLToPath } from "node:url";
 
 const projectRoot = dirname(dirname(fileURLToPath(import.meta.url)));
 const configPath = join(projectRoot, "config.json");
 const requestLogPath = join(projectRoot, "requests.log");
 const responseLogPath = join(projectRoot, "responses.log");
+const publicRoot = join(projectRoot, "public");
 let nextRequestId = 1;
 
 // 这些 header 只对当前连接有效，代理转发时需要移除，避免影响供应商连接。
@@ -21,6 +22,18 @@ const hopByHopHeaders = new Set([
   "transfer-encoding",
   "upgrade",
   "host"
+]);
+
+const staticMimeTypes = new Map([
+  [".css", "text/css; charset=utf-8"],
+  [".html", "text/html; charset=utf-8"],
+  [".js", "text/javascript; charset=utf-8"],
+  [".json", "application/json; charset=utf-8"],
+  [".svg", "image/svg+xml"],
+  [".png", "image/png"],
+  [".jpg", "image/jpeg"],
+  [".jpeg", "image/jpeg"],
+  [".webp", "image/webp"]
 ]);
 
 function timestamp() {
@@ -120,6 +133,47 @@ function isReadableText(text) {
 
 async function writeLog(path, entry) {
   await appendFile(path, `${JSON.stringify(entry)}\n`, "utf8");
+}
+
+function isStaticDocsRequest(req) {
+  const requestUrl = new URL(req.url ?? "/", "http://127.0.0.1");
+  return ["GET", "HEAD"].includes(req.method) && (requestUrl.pathname === "/api-formats" || requestUrl.pathname.startsWith("/api-formats/"));
+}
+
+async function serveStaticDocs(req, res) {
+  const requestUrl = new URL(req.url ?? "/", "http://127.0.0.1");
+
+  if (requestUrl.pathname === "/api-formats") {
+    res.writeHead(308, { location: "/api-formats/" });
+    res.end();
+    return;
+  }
+
+  const pathname = requestUrl.pathname;
+  const decodedPath = decodeURIComponent(pathname);
+  const relativePath = decodedPath.endsWith("/") ? `${decodedPath.slice(1)}index.html` : decodedPath.slice(1);
+  const filePath = normalize(join(publicRoot, relativePath));
+  const publicRelation = relative(publicRoot, filePath);
+
+  if (publicRelation.startsWith("..") || publicRelation === "" || publicRelation.startsWith("/")) {
+    res.writeHead(403, { "content-type": "text/plain; charset=utf-8" });
+    res.end("Forbidden");
+    return;
+  }
+
+  try {
+    const body = await readFile(filePath);
+    const contentType = staticMimeTypes.get(extname(filePath).toLowerCase()) ?? "application/octet-stream";
+
+    res.writeHead(200, {
+      "content-type": contentType,
+      "content-length": body.length
+    });
+    res.end(req.method === "HEAD" ? undefined : body);
+  } catch {
+    res.writeHead(404, { "content-type": "text/plain; charset=utf-8" });
+    res.end("Not found");
+  }
 }
 
 function writeConsole(title, entry) {
@@ -247,6 +301,22 @@ async function main() {
   const config = await loadConfig();
 
   const server = http.createServer((req, res) => {
+    if (isStaticDocsRequest(req)) {
+      serveStaticDocs(req, res).catch(error => {
+        const body = JSON.stringify({
+          error: "Failed to serve static docs",
+          message: error instanceof Error ? error.message : String(error)
+        });
+
+        res.writeHead(500, {
+          "content-type": "application/json",
+          "content-length": Buffer.byteLength(body)
+        });
+        res.end(body);
+      });
+      return;
+    }
+
     const requestId = createRequestId();
 
     // 每个请求独立处理；未捕获异常会转成 500，避免整个代理进程退出。
@@ -277,6 +347,7 @@ async function main() {
 
   server.listen(config.port, config.host, () => {
     console.log(`LLM gateway listening on http://${config.host}:${config.port}`);
+    console.log(`API formats page: http://${config.host}:${config.port}/api-formats/`);
     console.log(`Forwarding to ${config.baseUrl.toString()}`);
     console.log(`Request log: ${requestLogPath}`);
     console.log(`Response log: ${responseLogPath}`);
